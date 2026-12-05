@@ -46,14 +46,19 @@ What we claim, what in `test_kem5d.py` covers it (each test runs at n=16 and n=2
 | Fresh keys | Each encapsulation has a fresh UUIDv4 and a fresh key | "fresh UUIDv4 per message"; "fresh key per message" | No statistical test of the keys |
 | CCA security | FO transform with implicit rejection gives IND-CCA2 in the random-oracle model | "tampered ciphertext rejected (implicit)" (checks only that the key differs) | No test that the rejection key looks random. The proof is the standard FO argument and has not been checked by us. Not claimed in the quantum random-oracle model |
 | Binding | A ciphertext can't be moved to another UUID or context | "UUID swap breaks key"; "context swap breaks key"; "re-labelled context rejected by AEAD" | |
+| Canonical encoding | Only canonical ciphertexts (coefficients in [0, q)) and public keys are accepted | "non-canonical u (+q) / v (-q) / u (+q*2^40) not accepted"; "canonical ciphertext still accepted"; "out-of-range public key rejected" | Only three variants of non-canonical input are tested; seed length and ciphertext shape are not fuzzed |
 | Integrity | A modified payload is rejected | "tampered payload rejected" | |
 | Replay | A `msg_id` is accepted once | "replay rejected" | `ReplayGuard` is an in-memory set that you must persist yourself. It records an ID only after the AEAD check passes |
 
 ### Known limitations
 
-- **Non-canonical ciphertext encodings are accepted** (found in our own review, 6 Dec 2026). A ciphertext coefficient outside [0, q), for example `x + q` or `x + q * 2^40`, decapsulates to the same key as the canonical value, because `ct_bytes` reduces mod q before the re-encryption comparison. ML-KEM's fixed-size encoding has no such alternative representation. This is a malleability issue in the encoding, not a known break of the underlying problem. It is open to a construction-break submission and will be fixed in a later version.
-- Public-key coefficients are not range-checked in `kem_encaps`.
 - Not constant-time and not audited. Only the re-encryption comparison uses a constant-time compare.
+
+### Found and fixed in our own review (6 Dec 2026, before public promotion)
+
+- **Non-canonical ciphertext encodings were accepted.** A ciphertext coefficient outside [0, q), for example `x + q` or `x + q * 2^40`, decapsulated to the same key as the canonical value, because `ct_bytes` reduces mod q before the re-encryption comparison. ML-KEM's fixed-size encoding has no such alternative representation. This was a malleability issue in the encoding, not a break of the underlying problem. `kem_decaps` now returns a domain-separated implicit-rejection key for any coefficient outside [0, q), before decrypting anything.
+- **Public keys were not range-checked.** `kem_encaps` now raises `ValueError` for a seed that is not 32 bytes or a coefficient outside [0, q).
+- Five new tests cover both fixes. Against the old code, four of them fail at each of n=16 and n=256. The published tier files already used canonical encodings throughout, so no tier changed.
 
 ## Challenge tiers
 
@@ -86,7 +91,7 @@ Submit by opening an issue with the **Challenge solution / break** template (or 
 
 ```bash
 pip install numpy cryptography
-python test_kem5d.py        # 20 self-tests: round-trip, tamper, UUID/context swap, replay
+python test_kem5d.py        # 30 self-tests: round-trip, tamper, UUID/context swap, canonical encoding, replay
 python make_challenges.py   # generates fresh tiers (your own keys)
 python research/solve_primal.py challenges/tier-004.json   # starter solver, see below
 ```
