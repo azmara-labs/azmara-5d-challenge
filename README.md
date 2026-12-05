@@ -38,15 +38,17 @@ Hashes: SHA3-256 (H), SHA3-512 (G), SHAKE-256 (J and noise), SHAKE-128 (matrix A
 
 ## Challenge tiers
 
-| Tier file | n | Lattice dim (5n) | Expected |
-|---|---|---|---|
-| `tier-004.json` | 4 | 20 | Warm-up |
-| `tier-008.json` | 8 | 40 | Should fall to LLL/BKZ |
-| `tier-016.json` | 16 | 80 | BKZ |
-| `tier-032.json` | 32 | 160 | Serious BKZ / sieving |
-| `tier-064.json` | 64 | 320 | Hard |
-| `tier-128.json` | 128 | 640 | Very hard |
-| `tier-256.json` | 256 | 1280 | Full strength |
+| Tier file | n | Lattice dim (5n) | Estimated BKZ block size | Estimated classical cost (core-SVP) | Expectation |
+|---|---|---|---|---|---|
+| `tier-004.json` | 4 | 20 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
+| `tier-008.json` | 8 | 40 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
+| `tier-016.json` | 16 | 80 | ≤ 40 | about 2^12 | Plain LLL fails (measured); BKZ should work |
+| `tier-032.json` | 32 | 160 | 72 | about 2^21 | Serious BKZ / sieving |
+| `tier-064.json` | 64 | 320 | 209 | about 2^61 | Not expected to fall to known attacks |
+| `tier-128.json` | 128 | 640 | 502 | about 2^147 | Not expected to fall to known attacks |
+| `tier-256.json` | 256 | 1280 | 1129 | about 2^330 | Not expected to fall to known attacks |
+
+The estimates come from `research/estimate.py`, a rough primal uSVP core-SVP calculation (no dual attack, no lattice-estimator refinements). As a sanity check the same script gives about 2^112, 2^182 and 2^255 for ML-KEM-512, 768 and 1024. Treat the numbers as orders of magnitude, not security claims.
 
 Each tier file contains the public key, a sealed flag (KEM encapsulation with its `msg_id` and `context`, a GCM nonce and the AEAD ciphertext), `flag_sha256`, and `secret_key_commitment_sha256`. Flags look like `AZMARA5D{...}`.
 
@@ -67,9 +69,18 @@ Submit by opening an issue with the **Challenge solution / break** template (or 
 pip install numpy cryptography
 python test_kem5d.py        # 20 self-tests: round-trip, tamper, UUID/context swap, replay
 python make_challenges.py   # generates fresh tiers (your own keys)
+python research/solve_primal.py challenges/tier-004.json   # starter solver, see below
 ```
 
 ## Status
+
+Maintainer baseline, run before launch with public data only (not hall-of-fame entries):
+
+- `research/solve_primal.py` is a small primal attack (Kannan embedding plus a plain numpy LLL, no BKZ). It recovers the key for **tier n=4 in 0.6 s** and **n=8 in 4.4 s**, and the recovered keys match the published `secret_key_commitment_sha256`.
+- On **tier n=16** (embedding dimension 161) plain LLL fails after 27 s: the shortest vector it finds has norm about 1443, against a target of about 13. BKZ with a small block size is expected to succeed. We have not run it.
+- Tiers n=32 and up are untested by the maintainers.
+
+The starter solver is a starting point, not a recipe for the higher tiers. Beating it with BKZ or sieving on n=16 and n=32 is the first open step.
 
 ## Hall of fame
 
