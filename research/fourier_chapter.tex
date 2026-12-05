@@ -1,0 +1,145 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[capitalise]{cleveref}
+\usepackage{microtype}
+
+\newtheorem{definition}{Definition}[chapter]
+\newtheorem{proposition}[definition]{Proposition}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Zq}{\Z_q}
+\newcommand{\Rq}{R_q}
+
+\begin{document}
+\setcounter{chapter}{3}
+\chapter{Fourier: the Weapon and the Tool}
+\label{ch:fourier}
+
+Waves are mathematical objects, and the Fourier transform, which breaks a signal into its frequencies, is among the most powerful tools in applied mathematics. It is natural to ask whether ``wave mathematics'' can be turned into encryption. This chapter argues that, in modern cryptography, the Fourier transform plays two roles that are almost opposite. It is the \emph{weapon} that destroys RSA and elliptic-curve cryptography on a quantum computer. It is also an everyday \emph{tool} that makes lattice-based cryptography fast. Neither role makes the Fourier transform a source of secrecy. That distinction shapes the design of the Azmara-5D scheme studied in this thesis.
+
+\section{Why a transform alone cannot hide anything}\label{sec:nohide}
+
+The discrete Fourier transform (DFT) of a length-$N$ sequence $a$ over a ring with a primitive $N$-th root of unity $\omega$ is
+\begin{equation}
+  \hat a_j = \sum_{i=0}^{N-1} a_i\,\omega^{ij}, \qquad j = 0,\dots,N-1.
+\end{equation}
+It is linear and invertible, and it has no key. Anyone who knows the transform can invert it. Historical analogue voice scramblers worked by inverting or shuffling frequency bands. They show the weakness: with no secret, or with a small secret such as a band permutation, the original signal is easy to recover. A transform can \emph{carry} a secret, but the secret has to come from somewhere else. By Kerckhoffs's principle, we assume the attacker knows every transform in the design.
+
+\section{The weapon: the quantum Fourier transform and Shor's algorithm}
+
+Shor's algorithm \cite{shor1997} factors an RSA modulus $N$ in polynomial time on a quantum computer. Its core is \emph{period finding}. For a random $a$ coprime to $N$, the function
+\begin{equation}
+  f(x) = a^x \bmod N
+\end{equation}
+repeats with period $r = \operatorname{ord}_N(a)$. A quantum computer prepares a superposition over $x$, evaluates $f$, and applies the quantum Fourier transform (QFT). The QFT turns the hidden period into sharp peaks near multiples of $2^{\ell}/r$. Measuring those peaks reveals $r$, and with good probability $\gcd(a^{r/2}\pm 1, N)$ gives a factor. The same idea, phrased as the \emph{abelian hidden subgroup problem}, breaks discrete logarithms and therefore elliptic-curve cryptography.
+
+The lesson for designers is direct. \emph{Any secret that shows up as a period, or more generally as a hidden subgroup of an abelian group, is exposed by the QFT.} Adding wave-like or periodic structure to a cipher tends to give a quantum attacker more to grab, not less.
+
+\subsection{Experiment: deriving RSA from 5D vertices}
+This thesis first tested an ``RSA from 5D vertices'' construction: the RSA primes $p$ and $q$ are generated from a hash of a secret walk across the vertices of a 5-dimensional polytope. Our attack bench (\texttt{research/attacks.py}) found two problems. First, a walk on a public polytope with $V$ vertices adds only $\log_2 V$ bits of secret per step (5 bits on the 5-cube), and short walks were recovered by brute force in seconds. Second, and more fundamentally, the public key is still an RSA modulus $N = pq$. Shor's period finding never looks at how $p$ and $q$ were chosen, so the construction inherits RSA's quantum weakness completely.
+
+\section{Why lattices survive the QFT}
+
+Lattice problems resist this attack. The best known reduction connects the shortest vector problem to a hidden subgroup problem over the \emph{dihedral} group, which is non-abelian \cite{regev2004}. For that group, the QFT gives no efficient algorithm. The best known quantum approach, Kuperberg's sieve, runs in subexponential time \cite{kuperberg2005}. Regev's Learning With Errors (LWE) problem \cite{regev2005} adds small random noise to linear equations. That noise blurs any clean periodic structure a Fourier-based attack could lock onto.
+
+\begin{definition}[Module-LWE]
+Let $\Rq = \Zq[x]/(x^n+1)$. Given $A \in \Rq^{k\times k}$ uniform and $t = A s + e$, where $s,e \in \Rq^k$ have small coefficients, recover $s$ (search) or distinguish $(A,t)$ from uniform (decision).
+\end{definition}
+
+ML-KEM, standardised by NIST in FIPS~203 \cite{fips203}, uses Module-LWE with $n=256$ and module rank $k\in\{2,3,4\}$. The NSA's CNSA~2.0 suite specifies ML-KEM-1024 ($k=4$). Azmara-5D uses $k=5$, which gives a lattice of dimension $kn = 1280$. Here ``5D'' refers to the rank of the module that carries the hard problem, not to how the keys are generated.
+
+\section{The tool: the Number Theoretic Transform}
+
+Multiplying polynomials in $\Rq$ is the main cost of every MLWE operation. The Number Theoretic Transform (NTT) is the DFT taken over $\Zq$ instead of $\mathbb{C}$. Like the FFT \cite{cooleytukey1965}, it turns convolution into pointwise multiplication:
+\begin{equation}
+  a\cdot b = \mathrm{NTT}^{-1}\!\big(\mathrm{NTT}(a)\circ\mathrm{NTT}(b)\big).
+\end{equation}
+For the negacyclic ring we need roots of $x^n+1$ in $\Zq$. With $q = 3329$, $q-1 = 2^8\cdot 13$, so $\Zq$ has a primitive $256$th root of unity ($\zeta = 17$, as in ML-KEM \cite{kyber2018}). That splits $x^{256}+1$ into $128$ quadratic factors $x^2 - \zeta^{2i+1}$. This is the ``incomplete'' NTT with degree-2 base multiplication. Each Cooley--Tukey level uses the identity
+\begin{equation}
+  x^{2h} - c = (x^{h} - r)(x^{h} + r), \qquad r^2 = c .
+\end{equation}
+
+\begin{proposition}
+For rank $k$ and degree $n$, computing $A s$ by schoolbook multiplication costs $k^2 n^2$ modular multiplications. With the NTT it costs $O(k^2 n + k n\log n)$, plus $O(k^2 n\log n)$ to transform $A$. ML-KEM avoids that last term by sampling $A$ directly in the NTT domain.
+\end{proposition}
+
+\subsection{Measured results}
+We implemented a vectorised negacyclic NTT for Azmara-5D (\texttt{ntt.py}). It is checked against schoolbook multiplication for every $n\in\{4,\dots,256\}$, and all published challenge keys still verify. \Cref{tab:ops} counts modular multiplications for the matrix--vector product $As$ with $k=5$. \Cref{tab:time} gives wall-clock times for the same operation in Python with NumPy.
+
+\begin{table}[h]
+\centering
+\caption{Modular multiplications for $As$, $k=5$.}
+\label{tab:ops}
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & lattice dim & schoolbook & NTT & ratio\\
+\midrule
+16  & 80   & 6\,400       & 1\,520  & 4.2$\times$\\
+64  & 320  & 102\,400     & 8\,320  & 12.3$\times$\\
+128 & 640  & 409\,600     & 18\,880 & 21.7$\times$\\
+256 & 1280 & 1\,638\,400  & 44\,160 & 37.1$\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Measured time for $As$ (Python 3.13, NumPy 2.5).}
+\label{tab:time}
+\begin{tabular}{rrrr}
+\toprule
+$n$ & schoolbook (\texttt{np.convolve}) & NTT & speed-up\\
+\midrule
+16  & 0.087 ms & 0.116 ms & 0.8$\times$\\
+64  & 0.152 ms & 0.284 ms & 0.5$\times$\\
+128 & 0.319 ms & 0.502 ms & 0.6$\times$\\
+256 & 0.919 ms & 0.933 ms & 1.0$\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two tables disagree, and the reason is instructive. The NTT does $37\times$ less arithmetic at full size. In Python, however, \texttt{np.convolve} runs entirely in optimised C, while the NTT pays interpreter overhead at every butterfly level, so the two tie. Compiling only the NTT with Numba already gives a $6\times$ speed-up over the NumPy baseline.
+
+To test the prediction properly, we ported the scheme to Rust (\texttt{azmara5d} crate). The port is byte-compatible with the Python reference: it opens every Python-sealed challenge flag, and Python opens Rust-sealed messages. \Cref{tab:rust} compares both multiplication methods when both are compiled.
+
+\begin{table}[h]
+\centering
+\caption{Rust (release build, single thread): time for $As$, and the full KEM at $n=256$.}
+\label{tab:rust}
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & lattice dim & schoolbook & NTT & speed-up\\
+\midrule
+16  & 80   & 0.0088 ms & 0.0039 ms & 2.3$\times$\\
+64  & 320  & 0.160 ms  & 0.022 ms  & 7.4$\times$\\
+128 & 640  & 0.586 ms  & 0.038 ms  & 15.4$\times$\\
+256 & 1280 & 2.419 ms  & 0.097 ms  & 24.9$\times$\\
+\midrule
+\multicolumn{5}{l}{Full KEM, $n=256$: encaps 0.37 ms, decaps 0.40 ms (Python: 3.70 ms and 4.14 ms).}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Once both methods are compiled, the NTT's arithmetic advantage turns into real speed: $24.9\times$ against a predicted $37\times$, with the gap explained by memory traffic and the transform of $A$ on every call. The whole KEM runs about $10\times$ faster than the Python reference. Asymptotic cost and real cost are different things, and benchmarks have to be read in the context of their implementation.
+
+\section{Beyond the hard problem: CCA security and binding}
+
+A hard problem is necessary but not sufficient. Azmara-5D v1.1 wraps the rank-5 MLWE encryption in the Fujisaki--Okamoto transform \cite{fo1999} with implicit rejection, as ML-KEM does. The receiver re-encrypts each ciphertext and compares the result, and a tampered ciphertext produces a pseudorandom key with no error signal. Every message also carries a public UUIDv4 that is hashed into the encryption randomness, the shared key and the AES-256-GCM associated data. The UUID adds no secrecy, in line with \cref{sec:nohide}, but it ties each ciphertext to one message and context, which prevents relabelling and replay.
+
+\section{Conclusion}
+
+The Fourier transform is central to post-quantum cryptography, but never as the lock. As the QFT, it is the key that opens RSA and ECC. As the NTT, it makes lattice cryptography practical. The security of Azmara-5D therefore rests entirely on the rank-5 Module-LWE problem. Its strength will be judged by public cryptanalysis of the tiered challenge, not by the cleverness of its transforms.
+
+\begin{thebibliography}{9}
+\bibitem{shor1997} P.~W.~Shor, ``Polynomial-time algorithms for prime factorization and discrete logarithms on a quantum computer,'' \emph{SIAM J. Comput.}, 26(5):1484--1509, 1997.
+\bibitem{regev2004} O.~Regev, ``Quantum computation and lattice problems,'' \emph{SIAM J. Comput.}, 33(3):738--760, 2004.
+\bibitem{kuperberg2005} G.~Kuperberg, ``A subexponential-time quantum algorithm for the dihedral hidden subgroup problem,'' \emph{SIAM J. Comput.}, 35(1):170--188, 2005.
+\bibitem{regev2005} O.~Regev, ``On lattices, learning with errors, random linear codes, and cryptography,'' in \emph{Proc. STOC}, 2005.
+\bibitem{fips203} NIST, \emph{FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard}, 2024.
+\bibitem{kyber2018} J.~Bos \emph{et al.}, ``CRYSTALS-Kyber: a CCA-secure module-lattice-based KEM,'' in \emph{Proc. IEEE EuroS\&P}, 2018.
+\bibitem{cooleytukey1965} J.~W.~Cooley and J.~W.~Tukey, ``An algorithm for the machine calculation of complex Fourier series,'' \emph{Math. Comp.}, 19(90):297--301, 1965.
+\bibitem{fo1999} E.~Fujisaki and T.~Okamoto, ``Secure integration of asymmetric and symmetric encryption schemes,'' in \emph{Proc. CRYPTO}, 1999.
+\end{thebibliography}
+\end{document}
