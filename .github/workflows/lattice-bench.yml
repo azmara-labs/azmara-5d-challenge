@@ -1,0 +1,87 @@
+name: Lattice benchmark
+
+# Runs the BKZ baseline (fpylll, Linux wheels) and the lattice-estimator (Sage, in Docker)
+# on the public challenge tiers. Research and learning only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tiers:
+        description: "Ring degrees to attack, space separated (e.g. 16 32)"
+        default: "16"
+      max_block:
+        description: "Largest BKZ block size"
+        default: "50"
+      minutes_per_tier:
+        description: "Wall-clock cap per tier, in minutes"
+        default: "120"
+  pull_request:
+    paths:
+      - ".github/workflows/lattice-bench.yml"
+      - "research/solve_bkz.py"
+      - "research/solve_primal.py"
+      - "research/estimate_lattice.sage"
+
+permissions:
+  contents: read
+
+env:
+  LATTICE_ESTIMATOR_COMMIT: 67e4e7d7f658b572128c22698a0fb6226e1e8358
+  SAGE_IMAGE: sagemath/sagemath:10.10
+
+jobs:
+  bkz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install numpy cryptography fpylll
+      - name: BKZ baseline
+        env:
+          TIERS: ${{ inputs.tiers || '16' }}
+          MAX_BLOCK: ${{ inputs.max_block || '40' }}
+          MINUTES: ${{ inputs.minutes_per_tier || '30' }}
+        run: |
+          set -u
+          [[ "$TIERS" =~ ^[0-9\ ]+$ && "$MAX_BLOCK" =~ ^[0-9]+$ && "$MINUTES" =~ ^[0-9]+$ ]] || { echo "bad input"; exit 1; }
+          nproc; free -g | head -2
+          echo "## BKZ baseline" >> "$GITHUB_STEP_SUMMARY"
+          for n in $TIERS; do
+            f=$(printf 'challenges/tier-%03d.json' "$n")
+            echo "### $f (max block $MAX_BLOCK, cap $MINUTES min)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" | tee -a bkz.log "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bkz-log
+          path: bkz.log
+          if-no-files-found: ignore
+
+  estimator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: lattice-estimator in Sage
+        run: |
+          echo "## lattice-estimator (flattened LWE, default cost model)" >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm -v "$PWD:/work:ro" "$SAGE_IMAGE" bash -c "
+            git clone -q https://github.com/malb/lattice-estimator.git /tmp/lattice-estimator &&
+            git -C /tmp/lattice-estimator checkout -q $LATTICE_ESTIMATOR_COMMIT &&
+            sage /work/research/estimate_lattice.sage" | tee estimator.md "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: estimator
+          path: estimator.md
+          if-no-files-found: ignore
