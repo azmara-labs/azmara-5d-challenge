@@ -36,6 +36,25 @@ No compression is applied. The reference implementation is `mlwe5d.py`.
 
 Hashes: SHA3-256 (H), SHA3-512 (G), SHAKE-256 (J and noise), SHAKE-128 (matrix A).
 
+## Claimed properties and where they are tested
+
+What we claim, what in `test_kem5d.py` covers it (each test runs at n=16 and n=256), and what is not covered. This is the target for construction breaks.
+
+| Property | Claim | Covered by | Not covered |
+|---|---|---|---|
+| Correctness | An honest ciphertext decapsulates to the encapsulated key | "KEM round-trip x25"; "seal/open round-trip" | No decryption-failure-rate test. A back-of-envelope estimate at n=256 puts the noise standard deviation near 50 against a decision threshold near 832 (about 16 standard deviations); not measured |
+| Fresh keys | Each encapsulation has a fresh UUIDv4 and a fresh key | "fresh UUIDv4 per message"; "fresh key per message" | No statistical test of the keys |
+| CCA security | FO transform with implicit rejection gives IND-CCA2 in the random-oracle model | "tampered ciphertext rejected (implicit)" (checks only that the key differs) | No test that the rejection key looks random. The proof is the standard FO argument and has not been checked by us. Not claimed in the quantum random-oracle model |
+| Binding | A ciphertext can't be moved to another UUID or context | "UUID swap breaks key"; "context swap breaks key"; "re-labelled context rejected by AEAD" | |
+| Integrity | A modified payload is rejected | "tampered payload rejected" | |
+| Replay | A `msg_id` is accepted once | "replay rejected" | `ReplayGuard` is an in-memory set that you must persist yourself. It records an ID only after the AEAD check passes |
+
+### Known limitations
+
+- **Non-canonical ciphertext encodings are accepted** (found in our own review, 6 Dec 2026). A ciphertext coefficient outside [0, q), for example `x + q` or `x + q * 2^40`, decapsulates to the same key as the canonical value, because `ct_bytes` reduces mod q before the re-encryption comparison. ML-KEM's fixed-size encoding has no such alternative representation. This is a malleability issue in the encoding, not a known break of the underlying problem. It is open to a construction-break submission and will be fixed in a later version.
+- Public-key coefficients are not range-checked in `kem_encaps`.
+- Not constant-time and not audited. Only the re-encryption comparison uses a constant-time compare.
+
 ## Challenge tiers
 
 | Tier file | n | Lattice dim (5n) | Estimated BKZ block size | Estimated classical cost (core-SVP) | Expectation |
@@ -72,6 +91,9 @@ python make_challenges.py   # generates fresh tiers (your own keys)
 python research/solve_primal.py challenges/tier-004.json   # starter solver, see below
 ```
 
+No local setup? Run the starter attack on tier n=4 in your browser:
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/azmara-labs/azmara-5d-challenge/blob/main/notebooks/attack-tier-004.ipynb)
+
 ## Status
 
 Maintainer baseline, run before launch with public data only (not hall-of-fame entries):
@@ -98,6 +120,7 @@ The starter solver is a starting point, not a recipe for the higher tiers. Beati
 
 - Rust implementation, WASM and Node bindings: [azmara-labs/azmara5d-rs](https://github.com/azmara-labs/azmara5d-rs)
 - Thesis chapter "Fourier: the Weapon and the Tool": `research/fourier_chapter.tex`
+- Citing this challenge: see `CITATION.cff` (GitHub's "Cite this repository" button).
 
 ## Licence
 

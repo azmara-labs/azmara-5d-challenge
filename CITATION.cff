@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this challenge or write about attacks on it, please cite it as below."
+title: "Azmara-5D: a public cryptanalysis challenge for a rank-5 Module-LWE KEM"
+type: software
+version: "1.1"
+date-released: 2026-12-05
+license: MIT
+repository-code: "https://github.com/azmara-labs/azmara-5d-challenge"
+authors:
+  - name: "Azmara Labs"
+keywords:
+  - cryptanalysis
+  - lattice
+  - Module-LWE
+  - post-quantum
+  - challenge
+abstract: >-
+  Research and learning project. Not audited, not constant-time, not for production use.
