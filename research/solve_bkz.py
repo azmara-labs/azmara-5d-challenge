@@ -75,7 +75,7 @@ def main() -> int:
     print(json.dumps({"tier": d["tier"], "embedding_dim": dim, "float_type": float_type,
                       "key_recovered": done, "stages": len(stages),
                       "total_s": round(time.time() - t0, 1)}), flush=True)
-    return 0 if done else 1
+    return 0 if done else 3   # 3 = no key within the block limit (an uncaught crash exits 1)
 
 
 if __name__ == "__main__":
