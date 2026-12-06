@@ -34,6 +34,10 @@ def main() -> int:
     ap.add_argument("--max-block", type=int, default=50)
     ap.add_argument("--step", type=int, default=5)
     ap.add_argument("--max-loops", type=int, default=8)
+    ap.add_argument("--float-type", default=None,
+                    help="fplll float type: double, long double, dd, qd, mpfr (default: auto). "
+                         "BKZ aborts with 'infinite loop in babai' when precision is too low")
+    ap.add_argument("--precision", type=int, default=0, help="bits, for mpfr only")
     ap.add_argument("--strategies", default=None,
                     help="fplll BKZ strategies JSON (the pip wheel does not ship it; see the workflow)")
     a = ap.parse_args()
@@ -47,7 +51,7 @@ def main() -> int:
     B = build_lattice(pk, p)
     dim = B.shape[0]
     A = IntegerMatrix.from_matrix(B.tolist())
-    float_type = "double" if dim <= 160 else "long double"
+    float_type = a.float_type or ("double" if dim <= 160 else "long double")
     t0 = time.time()
     LLL.reduction(A)
     stages = []
@@ -70,7 +74,8 @@ def main() -> int:
     while not done and beta <= a.max_block:
         param = BKZ.Param(block_size=beta, strategies=a.strategies or BKZ.DEFAULT_STRATEGY, max_loops=a.max_loops,
                           flags=BKZ.MAX_LOOPS | BKZ.AUTO_ABORT)
-        BKZ.reduction(A, param, float_type=float_type)
+        kw = {"precision": a.precision} if a.precision else {}
+        BKZ.reduction(A, param, float_type=float_type, **kw)
         done = check(f"BKZ-{beta}")
         beta += a.step
 

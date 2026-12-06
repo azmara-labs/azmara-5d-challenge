@@ -12,6 +12,12 @@ on:
       max_block:
         description: "Largest BKZ block size"
         default: "50"
+      float_type:
+        description: "fplll float type (double, long double, dd, qd, mpfr); empty = auto"
+        default: ""
+      precision:
+        description: "Bits, for mpfr only (0 = fplll default)"
+        default: "0"
       minutes_per_tier:
         description: "Wall-clock cap per tier, in minutes"
         default: "120"
@@ -54,9 +60,11 @@ jobs:
           TIERS: ${{ inputs.tiers || '16' }}
           MAX_BLOCK: ${{ inputs.max_block || '40' }}
           MINUTES: ${{ inputs.minutes_per_tier || '30' }}
+          FLOAT_TYPE: ${{ inputs.float_type }}
+          PRECISION: ${{ inputs.precision || '0' }}
         run: |
           set -u
-          [[ "$TIERS" =~ ^[0-9\ ]+$ && "$MAX_BLOCK" =~ ^[0-9]+$ && "$MINUTES" =~ ^[0-9]+$ ]] || { echo "bad input"; exit 1; }
+          [[ "$TIERS" =~ ^[0-9\ ]+$ && "$MAX_BLOCK" =~ ^[0-9]+$ && "$MINUTES" =~ ^[0-9]+$ && "$PRECISION" =~ ^[0-9]+$ && "$FLOAT_TYPE" =~ ^[a-z\ ]*$ ]] || { echo "bad input"; exit 1; }
           nproc; free -g | head -2
           echo "## BKZ baseline" >> "$GITHUB_STEP_SUMMARY"
           for n in $TIERS; do
@@ -66,7 +74,7 @@ jobs:
             # exit 0 = key recovered, 3 = ran to the block limit without it, 124 = hit the time cap.
             # Anything else is a crash and fails the job.
             set +e
-            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" --strategies "$RUNNER_TEMP/strategies.json" 2>&1 | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
+            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" --strategies "$RUNNER_TEMP/strategies.json" ${FLOAT_TYPE:+--float-type "$FLOAT_TYPE"} --precision "$PRECISION" 2>&1 | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
             rc=${PIPESTATUS[0]}
             set -e
             echo '```' >> "$GITHUB_STEP_SUMMARY"
