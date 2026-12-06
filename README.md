@@ -67,7 +67,7 @@ What we claim, what in `test_kem5d.py` covers it (each test runs at n=16 and n=2
 | `tier-004.json` | 4 | 20 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
 | `tier-008.json` | 8 | 40 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
 | `tier-016.json` | 16 | 80 | ≤ 40 | about 2^12 | Falls to plain LLL in fpylll (measured, 1.4 s) |
-| `tier-032.json` | 32 | 160 | 72 | about 2^21 | Open. Serious BKZ / sieving; plain LLL finds nothing (see Status) |
+| `tier-032.json` | 32 | 160 | 72 | about 2^21 | Open. LLL and BKZ up to block 50 find nothing (measured); needs larger blocks or sieving |
 | `tier-064.json` | 64 | 320 | 209 | about 2^61 | Not expected to fall to known attacks |
 | `tier-128.json` | 128 | 640 | 502 | about 2^147 | Not expected to fall to known attacks |
 | `tier-256.json` | 256 | 1280 | 1129 | about 2^330 | Not expected to fall to known attacks |
@@ -106,7 +106,7 @@ Maintainer baseline, run before launch with public data only (not hall-of-fame e
 - `research/solve_primal.py` is a small primal attack (Kannan embedding plus a plain numpy LLL, no BKZ). It recovers the key for **tier n=4 in 0.6 s** and **n=8 in 4.4 s**, and the recovered keys match the published `secret_key_commitment_sha256`.
 - On **tier n=16** (embedding dimension 161) our numpy LLL fails after 27 s: it uses float64 and loses precision, and the shortest vector it finds has norm about 1443, against a target of about 13. fpylll's LLL (`research/solve_bkz.py`, run in CI) recovers the key in **1.4 s**, and it matches the published commitment. So the failure was our toy implementation, not the lattice, and **tier 16 is broken by a standard tool**.
 - Tiers n=4, 8 and 16 are therefore baseline breaks by the maintainers. They stay in the challenge as warm-ups, but they are not novel results.
-- **Tier n=32** (embedding dimension 321) is **open**. fpylll's LLL runs for about 100 s and finds no key (the shortest row it returns is a raw `q` vector, norm 3329). Our BKZ attempt in CI did not complete: it needs a block size around 72, and with the fpylll pip wheel BKZ aborted with `infinite loop in babai` (a floating-point precision failure) at `long double`, and the wheel has no double-double type. We did not try a sieving solver such as G6K. Treat tier 32 as unattempted by us, not as hard: the estimator below puts it near 2^50 in its default cost model.
+- **Tier n=32** (embedding dimension 321) is **open**. fpylll's LLL runs for about 100 s and finds no key. Progressive BKZ with 256-bit MPFR arithmetic (`research/solve_bkz.py`, CI) ran block sizes 20, 25, ..., 50 over about 2.3 hours and found no key; the shortest row stayed at a raw `q` vector (norm 3329) the whole time, so BKZ-50 makes no visible progress. The estimator puts the needed block size near 72. The run then hit its 4-hour cap during BKZ-55. At lower precision BKZ aborted with `infinite loop in babai` (`long double`), and the pip wheel has no double-double type. We did not try a sieving solver such as G6K. Treat tier 32 as beyond a plain fpylll BKZ-50, not as proven hard: the estimator below puts it near 2^50 in its default cost model.
 - Tiers n=64 and up: not attempted. See the estimator results below.
 
 The starter solver is a starting point, not a recipe for the higher tiers.
