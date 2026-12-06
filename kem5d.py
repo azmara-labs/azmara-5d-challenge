@@ -104,7 +104,18 @@ def kem_keygen(p: Params):
     return pk, KemSecretKey(sk, pk, H(pk_bytes(pk)), secrets.token_bytes(32))
 
 
+def _in_range(arrays, q: int) -> bool:
+    """True if every coefficient is an integer in [0, q) (canonical form)."""
+    return all(((a >= 0) & (a < q)).all() for a in (np.asarray(x, dtype=object) for x in arrays))
+
+
+def _blocks_canonical(blocks, q: int) -> bool:
+    return all(_in_range(list(u) + [v], q) for u, v in blocks)
+
+
 def kem_encaps(pk: PublicKey, p: Params, context: bytes = b"", msg_id: str | None = None):
+    if len(pk.rho) != 32 or not _in_range(pk.t, p.q):
+        raise ValueError("invalid public key: bad seed length or coefficient outside [0, q)")
     msg_id = msg_id or str(uuidlib.uuid4())
     m = secrets.token_bytes(MSG_BYTES)
     h_pk = H(pk_bytes(pk))
@@ -115,6 +126,12 @@ def kem_encaps(pk: PublicKey, p: Params, context: bytes = b"", msg_id: str | Non
 
 
 def kem_decaps(ksk: KemSecretKey, enc: Encapsulation, p: Params) -> bytes:
+    if not _blocks_canonical(enc.blocks, p.q):
+        # Non-canonical encoding (a coefficient outside [0, q), e.g. x + q). Without this
+        # check ct_bytes() would reduce it mod q and accept it as the canonical ciphertext.
+        # Reject implicitly, with a domain-separated pseudorandom key and no error signal.
+        raw = json.dumps([[[int(c) for c in u] for u in ub] + [[int(c) for c in v]] for ub, v in enc.blocks]).encode()
+        return J(ksk.z, b"non-canonical", raw, enc.msg_id.encode(), enc.context)
     m2 = pke_dec_msg(ksk.sk, enc.blocks, p)
     k_bar, coins = G(m2, ksk.h_pk, enc.msg_id.encode(), enc.context)
     re = pke_enc_msg(ksk.pk, m2, coins, p)

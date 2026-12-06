@@ -39,6 +39,25 @@ for n in (16, 256):
     check("UUID swap breaks key", kem_decaps(ksk, Encapsulation("00000000-0000-4000-8000-000000000000", e.context, e.blocks), p) != k)
     check("context swap breaks key", kem_decaps(ksk, Encapsulation(e.msg_id, b"other-tenant", e.blocks), p) != k)
 
+    # 4b. non-canonical encodings (a coefficient outside [0, q)) must not decapsulate to the real key
+    nc = copy.deepcopy(e)
+    nc.blocks[0][0][0][0] += p.q
+    check("non-canonical u (+q) not accepted", kem_decaps(ksk, nc, p) != k)
+    nc = copy.deepcopy(e)
+    nc.blocks[0][1][0] -= p.q
+    check("non-canonical v (-q) not accepted", kem_decaps(ksk, nc, p) != k)
+    nc = copy.deepcopy(e)
+    nc.blocks[0][0][0][0] += p.q * 2**40
+    check("non-canonical u (+q*2^40) not accepted", kem_decaps(ksk, nc, p) != k)
+    check("canonical ciphertext still accepted", kem_decaps(ksk, e, p) == k)
+    bad_pk = copy.deepcopy(pk)
+    bad_pk.t[0][0] += p.q
+    try:
+        kem_encaps(bad_pk, p)
+        check("out-of-range public key rejected", False)
+    except ValueError:
+        check("out-of-range public key rejected", True)
+
     # 5. envelope: seal/open, tamper detection, replay guard
     enc, nonce, ct = seal(pk, b"hello azmara", p, context=b"azmara/chat")
     guard = ReplayGuard()

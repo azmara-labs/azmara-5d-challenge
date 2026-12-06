@@ -1,0 +1,118 @@
+name: Lattice benchmark
+
+# Runs the BKZ baseline (fpylll, Linux wheels) and the lattice-estimator (Sage, in Docker)
+# on the public challenge tiers. Research and learning only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tiers:
+        description: "Ring degrees to attack, space separated (e.g. 16 32)"
+        default: "16"
+      max_block:
+        description: "Largest BKZ block size"
+        default: "50"
+      float_type:
+        description: "fplll float type (double, long double, dd, qd, mpfr); empty = auto"
+        default: ""
+      precision:
+        description: "Bits, for mpfr only (0 = fplll default)"
+        default: "0"
+      minutes_per_tier:
+        description: "Wall-clock cap per tier, in minutes"
+        default: "120"
+  pull_request:
+    paths:
+      - ".github/workflows/lattice-bench.yml"
+      - "research/solve_bkz.py"
+      - "research/solve_primal.py"
+      - "research/estimate_lattice.sage"
+
+permissions:
+  contents: read
+
+env:
+  LATTICE_ESTIMATOR_COMMIT: 67e4e7d7f658b572128c22698a0fb6226e1e8358
+  SAGE_IMAGE: sagemath/sagemath:10.10
+  # The fpylll wheel does not ship fplll's BKZ strategies file, so fetch it from the fplll tag.
+  FPLLL_STRATEGIES_URL: https://raw.githubusercontent.com/fplll/fplll/5.5.0/strategies/default.json
+  FPLLL_STRATEGIES_SHA256: f516b0a6f0c580cff72e1e2c3562c44dc6f17e8f99613e9e4020e35481b27a18
+
+jobs:
+  bkz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # cysignals is imported by fpylll at runtime but is not pulled in by its wheel
+      - run: pip install numpy cryptography cysignals fpylll
+      - name: Fetch fplll BKZ strategies
+        run: |
+          curl -fsSL "$FPLLL_STRATEGIES_URL" -o "$RUNNER_TEMP/strategies.json"
+          echo "$FPLLL_STRATEGIES_SHA256  $RUNNER_TEMP/strategies.json" | sha256sum -c -
+      - name: BKZ baseline
+        env:
+          TIERS: ${{ inputs.tiers || '16' }}
+          MAX_BLOCK: ${{ inputs.max_block || '40' }}
+          MINUTES: ${{ inputs.minutes_per_tier || '30' }}
+          FLOAT_TYPE: ${{ inputs.float_type }}
+          PRECISION: ${{ inputs.precision || '0' }}
+        run: |
+          set -u
+          [[ "$TIERS" =~ ^[0-9\ ]+$ && "$MAX_BLOCK" =~ ^[0-9]+$ && "$MINUTES" =~ ^[0-9]+$ && "$PRECISION" =~ ^[0-9]+$ && "$FLOAT_TYPE" =~ ^[a-z\ ]*$ ]] || { echo "bad input"; exit 1; }
+          nproc; free -g | head -2
+          echo "## BKZ baseline" >> "$GITHUB_STEP_SUMMARY"
+          for n in $TIERS; do
+            f=$(printf 'challenges/tier-%03d.json' "$n")
+            echo "### $f (max block $MAX_BLOCK, cap $MINUTES min)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            # exit 0 = key recovered, 3 = ran to the block limit without it, 124 = hit the time cap.
+            # Anything else is a crash and fails the job.
+            set +e
+            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" --strategies "$RUNNER_TEMP/strategies.json" ${FLOAT_TYPE:+--float-type "$FLOAT_TYPE"} --precision "$PRECISION" 2>&1 | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "exit code $rc" | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
+            case "$rc" in 0|3|124) ;; *) echo "solve_bkz.py crashed"; exit 1 ;; esac
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bkz-log
+          path: bkz.log
+          if-no-files-found: ignore
+
+  estimator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: lattice-estimator in Sage
+        run: |
+          set -euo pipefail
+          echo "## lattice-estimator (flattened LWE, default cost model)" >> "$GITHUB_STEP_SUMMARY"
+          # The Sage image has no git, so clone on the runner and mount it. Sage writes the
+          # preparsed .sage.py next to the script, so the work copy must be writable.
+          git clone -q https://github.com/malb/lattice-estimator.git "$RUNNER_TEMP/le"
+          git -C "$RUNNER_TEMP/le" checkout -q "$LATTICE_ESTIMATOR_COMMIT"
+          mkdir "$RUNNER_TEMP/work" && cp research/estimate_lattice.sage "$RUNNER_TEMP/work/"
+          chmod -R a+rwX "$RUNNER_TEMP/work"
+          docker run --rm --entrypoint sage \
+            -e LATTICE_ESTIMATOR_PATH=/le \
+            -v "$RUNNER_TEMP/le:/le:ro" -v "$RUNNER_TEMP/work:/work" \
+            "$SAGE_IMAGE" /work/estimate_lattice.sage 2>&1 | tee estimator.md "$GITHUB_STEP_SUMMARY"
+          grep -q "^| Azmara-5D n=4 " estimator.md || { echo "no estimator output"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: estimator
+          path: estimator.md
+          if-no-files-found: ignore
