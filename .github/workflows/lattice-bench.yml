@@ -28,6 +28,9 @@ permissions:
 env:
   LATTICE_ESTIMATOR_COMMIT: 67e4e7d7f658b572128c22698a0fb6226e1e8358
   SAGE_IMAGE: sagemath/sagemath:10.10
+  # The fpylll wheel does not ship fplll's BKZ strategies file, so fetch it from the fplll tag.
+  FPLLL_STRATEGIES_URL: https://raw.githubusercontent.com/fplll/fplll/5.5.0/strategies/default.json
+  FPLLL_STRATEGIES_SHA256: f516b0a6f0c580cff72e1e2c3562c44dc6f17e8f99613e9e4020e35481b27a18
 
 jobs:
   bkz:
@@ -42,6 +45,10 @@ jobs:
           python-version: "3.12"
       # cysignals is imported by fpylll at runtime but is not pulled in by its wheel
       - run: pip install numpy cryptography cysignals fpylll
+      - name: Fetch fplll BKZ strategies
+        run: |
+          curl -fsSL "$FPLLL_STRATEGIES_URL" -o "$RUNNER_TEMP/strategies.json"
+          echo "$FPLLL_STRATEGIES_SHA256  $RUNNER_TEMP/strategies.json" | sha256sum -c -
       - name: BKZ baseline
         env:
           TIERS: ${{ inputs.tiers || '16' }}
@@ -59,7 +66,7 @@ jobs:
             # exit 0 = key recovered, 3 = ran to the block limit without it, 124 = hit the time cap.
             # Anything else is a crash and fails the job.
             set +e
-            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" 2>&1 | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
+            timeout "${MINUTES}m" python research/solve_bkz.py "$f" --max-block "$MAX_BLOCK" --strategies "$RUNNER_TEMP/strategies.json" 2>&1 | tee -a bkz.log "$GITHUB_STEP_SUMMARY"
             rc=${PIPESTATUS[0]}
             set -e
             echo '```' >> "$GITHUB_STEP_SUMMARY"

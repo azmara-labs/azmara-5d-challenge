@@ -34,6 +34,8 @@ def main() -> int:
     ap.add_argument("--max-block", type=int, default=50)
     ap.add_argument("--step", type=int, default=5)
     ap.add_argument("--max-loops", type=int, default=8)
+    ap.add_argument("--strategies", default=None,
+                    help="fplll BKZ strategies JSON (the pip wheel does not ship it; see the workflow)")
     a = ap.parse_args()
 
     d = json.load(open(a.tier))
@@ -66,7 +68,7 @@ def main() -> int:
     done = check("LLL")
     beta = a.start
     while not done and beta <= a.max_block:
-        param = BKZ.Param(block_size=beta, strategies=BKZ.DEFAULT_STRATEGY, max_loops=a.max_loops,
+        param = BKZ.Param(block_size=beta, strategies=a.strategies or BKZ.DEFAULT_STRATEGY, max_loops=a.max_loops,
                           flags=BKZ.MAX_LOOPS | BKZ.AUTO_ABORT)
         BKZ.reduction(A, param, float_type=float_type)
         done = check(f"BKZ-{beta}")
