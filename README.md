@@ -66,7 +66,7 @@ What we claim, what in `test_kem5d.py` covers it (each test runs at n=16 and n=2
 |---|---|---|---|---|---|
 | `tier-004.json` | 4 | 20 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
 | `tier-008.json` | 8 | 40 | ≤ 40 | about 2^12 | Falls to plain LLL (measured) |
-| `tier-016.json` | 16 | 80 | ≤ 40 | about 2^12 | Plain LLL fails (measured); BKZ should work |
+| `tier-016.json` | 16 | 80 | ≤ 40 | about 2^12 | Falls to plain LLL in fpylll (measured, 1.4 s) |
 | `tier-032.json` | 32 | 160 | 72 | about 2^21 | Serious BKZ / sieving |
 | `tier-064.json` | 64 | 320 | 209 | about 2^61 | Not expected to fall to known attacks |
 | `tier-128.json` | 128 | 640 | 502 | about 2^147 | Not expected to fall to known attacks |
@@ -104,12 +104,33 @@ No local setup? Run the starter attack on tier n=4 in your browser:
 Maintainer baseline, run before launch with public data only (not hall-of-fame entries):
 
 - `research/solve_primal.py` is a small primal attack (Kannan embedding plus a plain numpy LLL, no BKZ). It recovers the key for **tier n=4 in 0.6 s** and **n=8 in 4.4 s**, and the recovered keys match the published `secret_key_commitment_sha256`.
-- On **tier n=16** (embedding dimension 161) plain LLL fails after 27 s: the shortest vector it finds has norm about 1443, against a target of about 13. BKZ with a small block size is expected to succeed. We have not run it.
-- Tiers n=32 and up are untested by the maintainers.
+- On **tier n=16** (embedding dimension 161) our numpy LLL fails after 27 s: it uses float64 and loses precision, and the shortest vector it finds has norm about 1443, against a target of about 13. fpylll's LLL (`research/solve_bkz.py`, run in CI) recovers the key in **1.4 s**, and it matches the published commitment. So the failure was our toy implementation, not the lattice, and **tier 16 is broken by a standard tool**.
+- Tiers n=4, 8 and 16 are therefore baseline breaks by the maintainers. They stay in the challenge as warm-ups, but they are not novel results.
+- Tiers n=32 and up: see the BKZ and estimator results below.
 
-The starter solver is a starting point, not a recipe for the higher tiers. Beating it with BKZ or sieving on n=16 and n=32 is the first open step.
+The starter solver is a starting point, not a recipe for the higher tiers.
+
+### Lattice-estimator results (CI, `research/estimate_lattice.sage`)
+
+malb/lattice-estimator at commit `67e4e7d`, Sage 10.10, **default cost model** (it gives higher numbers than the core-SVP model above, so the two tables are not comparable). The module structure is ignored: each tier is a plain LWE instance of dimension 5n, q = 3329, centred binomial secret and error with η = 2, m = 5n samples. Costs are log2 of the estimated operation count.
+
+| Target | Primal uSVP (block size β) | Cheapest attack in `estimate.rough` |
+|---|---|---|
+| n=8 (dim 40) | 35.8 (β=49) | 11.7 |
+| n=16 (dim 80) | 39.3 (β=40) | 11.7 |
+| n=32 (dim 160) | 50.3 (β=72) | 21.0 |
+| n=64 (dim 320) | 88.7 (β=209) | 61.0 |
+| n=128 (dim 640) | 170.7 (β=502) | 140.8 |
+| n=256 (dim 1280) | 346.8 (β=1129) | 310.2 |
+| ML-KEM-512 (reference) | 143.8 (β=406) | 115.5 |
+| ML-KEM-768 (reference) | 204.9 (β=624) | 174.3 |
+| ML-KEM-1024 (reference) | 275.1 (β=874) | 241.8 |
+
+n=4 raised an `AssertionError` in primal uSVP (dimension too small for the estimator) and is omitted. The ML-KEM-512 primal figure matches the lattice-estimator's own README. These are estimates for generic LWE, not attacks we ran, and they say nothing about a rank-5-specific shortcut.
 
 ## Hall of fame
+
+Tiers n=4, 8 and 16 were already broken by the maintainers with LLL before launch (see Status), so a solution there is a warm-up, not a discovery. Credit starts at n=32.
 
 | Tier | Status | Solver | Method | Date |
 |---|---|---|---|---|
